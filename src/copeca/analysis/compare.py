@@ -6,7 +6,8 @@ runners/repos/results/orchestration.
 
 from typing import Any
 
-from copeca.analysis.stats import cost_per_correct
+from copeca.analysis.claim import build_claim, describe_claim
+from copeca.analysis.stats import cost_per_correct, group_by
 
 
 def _fmt_cpc(cpc: float | None) -> str:
@@ -100,6 +101,20 @@ def compare_runs(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> s
         overall_delta = ((cpc_all_after - cpc_all_before) / cpc_all_before) * 100
         lines.append(f"- **Overall delta:** {overall_delta:+.1f}%")
     lines.append("")
+
+    # ── What may be said about each mode both files hold ───────────────────
+    before_modes, after_modes = group_by(before, "mode"), group_by(after, "mode")
+    shared_modes = sorted(before_modes.keys() & after_modes.keys(), key=str)
+    if shared_modes:
+        lines.append("## The Claim")
+        lines.append("")
+    for mode in shared_modes:
+        if len(shared_modes) > 1:
+            lines.append(f"### {mode}")
+            lines.append("")
+        claim = build_claim("before", before_modes[mode], "after", after_modes[mode])
+        lines.append(describe_claim(claim))
+        lines.append("")
 
     # ── Flagged large changes ──────────────────────────────────────────────
     if flags:

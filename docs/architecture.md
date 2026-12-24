@@ -78,6 +78,8 @@ startup.
   Pure string/file operations.
 - `analysis/stats.py` — median, mean, stdev, bootstrapped CI on already-loaded
   JSONL data. Pure math.
+- `analysis/claim.py` — pairs two modes by task and says whether one may be called
+  cheaper, or what is missing. Pure math and text.
 - `analysis/report.py` — takes stats objects, produces markdown string. Pure text
   generation.
 

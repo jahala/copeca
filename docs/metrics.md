@@ -91,18 +91,49 @@ cost-per-correct values are shown, but the delta is the headline.
 
 ## Bootstrap 95% confidence interval
 
-The delta CI is a paired bootstrap over per-task deltas:
+The interval is for the delta itself. Copeca draws the tasks again with replacement, works
+out the delta of each draw, and repeats that 10,000 times. The limits are the 2.5th and
+97.5th percentiles. A task brings its runs in both modes, so the unit is a task and never a
+run. The draws are the same each time, so one results file always prints one report. When
+some draws hold no right answer from a mode, that side has no limit.
 
-1. For each task, compute cost-per-correct for both modes and their percentage
-   delta: `((cpc_exp - cpc_base) / cpc_base) × 100`.
-2. Resample the resulting list of per-task deltas with replacement and compute
-   the mean of each resample. Repeat 10,000 times.
-3. The 95% CI is the 2.5th and 97.5th percentiles of those resampled means.
+The interval shows how far the delta could move. It does not decide whether there is a
+difference: with few tasks it is too narrow. In 1,000 comparisons of a mode with its own
+twin, it left out zero in 18% of them at 4 tasks and in 10% at 12
+(`scripts/measure_false_claims.py`).
 
-Pairing the two modes within each task removes cross-mode variance and makes
-the CI sensitive to the within-task difference rather than to task difficulty.
-Overlapping per-mode CIs do not mean the delta is non-significant — the delta
-CI is computed directly from the paired per-task deltas.
+---
+
+## When a report says one mode costs less
+
+Under **The Claim**, a report says that one mode costs less only when nothing is missing:
+
+1. **The same attempts.** Each task ran as often in one mode as in the other.
+2. **A paired test.** If the modes do not differ, their labels can be swapped within a task.
+   Copeca swaps them every way there is (a fixed sample of 10,000 above 12 tasks) and counts
+   how often the gap is as wide as the one it saw. That share is p, and a claim needs 0.05 or
+   less. With 5 tasks p cannot get there, so a claim needs at least 6.
+3. **A gap wider than the noise.** The first mode is compared with itself, its odd
+   repetitions against its even ones. That is the known-null pair: any gap it shows is noise.
+   It needs two runs of each task, and no extra calls.
+
+Otherwise the report says that the run does not show it, and names what is missing. In the
+same comparisons of a mode with its twin, a claim was made in at most 4.4%. A true saving of
+40% was found in 18% of runs with 6 tasks and in 53% with 12.
+
+Beside the claim stand the tasks, the runs per task, and the turns and tokens each mode used.
+
+## Right answers: what the tasks can certify
+
+For the share of right answers, the report prints the smallest gap its tasks can certify:
+
+```
+smallest gap = sqrt(2 × ln(modes / 0.05) / tasks)
+```
+
+This is Hoeffding's bound on per-task differences. It assumes nothing about the tasks, so it
+is wide: two modes need 74 tasks to certify a gap of 32 points. The report gives the gap it
+saw and the worst it could be. It never says that two modes match.
 
 ---
 

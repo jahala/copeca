@@ -763,6 +763,7 @@ def analyze(
     """Analyze benchmark results and produce a report."""
     import json
 
+    from copeca.analysis.claim import claim_as_data, compare_modes
     from copeca.analysis.report import generate_report
     from copeca.analysis.stats import cost_per_correct
 
@@ -780,7 +781,10 @@ def analyze(
             "cost_per_correct": cost_per_correct(records),
             "total_cost_usd": sum(r.get("total_cost_usd", 0) for r in records),
         }
-        out = json.dumps(report_data, indent=2)
+        claim = compare_modes(records)
+        if claim is not None:
+            report_data["claim"] = claim_as_data(claim)
+        out = json.dumps(report_data, indent=2, allow_nan=False)
     else:
         out = generate_report(records)
 

@@ -8,11 +8,13 @@ its numbers. Each limitation is tracked against the architectural invariants
 
 ## Bootstrap CI assumes task independence
 
-The 95% bootstrap confidence interval treats each run as independent and
-identically distributed. When tasks are correlated (e.g., several target the
-same repo with the same tool), the independence assumption is imperfect.
-The bootstrap is still more honest than parametric CIs on ratio statistics,
-and the per-task breakdown in the report lets you spot correlated failures.
+The interval, the paired test and the certifiable gap all treat each task as independent of
+the others. Tasks that share a repo and a tool are not: ten tasks on one repo say less than
+ten tasks on ten, and copeca counts them the same. The per-task table lets you spot failures
+that come together.
+
+With few tasks the interval is also too narrow. That is why it does not decide a claim; see
+[metrics.md](metrics.md#when-a-report-says-one-mode-costs-less).
 
 ## Adversarial flags are heuristics, not proofs
 

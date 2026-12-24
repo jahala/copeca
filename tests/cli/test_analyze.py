@@ -90,3 +90,29 @@ class TestAnalyzeCli:
         assert jl.read_bytes() == first
         assert "1/1" in copeca("analyze", str(out)).stdout
         assert copeca(*args).returncode == 1  # never writes over a results file
+
+
+def test_json_carries_the_claim_and_what_is_missing_from_it(tmp_path):
+    """The JSON says the same as the report, and stays JSON when a mode got nothing right."""
+    runs = [
+        {
+            "task": f"t{t}",
+            "mode": mode,
+            "model": "m",
+            "repetition": rep,
+            "total_cost_usd": 1.0 if mode == "a" else 0.5,
+            "correct": mode == "a" or t == 0,
+        }
+        for t in range(4)
+        for mode in ("a", "b")
+        for rep in range(2)
+    ]
+    jl = tmp_path / "results.jsonl"
+    jl.write_text("".join(json.dumps(r) + "\n" for r in runs))
+    result = copeca("analyze", str(jl), "--format", "json")
+    assert result.returncode == 0, result.stderr
+    claim = json.loads(result.stdout)["claim"]
+    assert claim["tasks"] == 4
+    assert claim["delta_pct"] == 100.0
+    assert claim["interval"][1] is None  # no upper limit
+    assert any("too few" in reason for reason in claim["missing"])
