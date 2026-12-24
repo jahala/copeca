@@ -1,10 +1,10 @@
 # copeca &middot; cost per correct answer
 
-[![Live site](https://img.shields.io/badge/live_site-1F8A7B?logo=githubpages&logoColor=white)](https://jahala.github.io/copeca/)
+[![Live site](https://img.shields.io/badge/live_site-1F8A7B)](https://plotplot.ai/copeca/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build](https://img.shields.io/github/actions/workflow/status/jahala/copeca/ci.yml?branch=master)](https://github.com/jahala/copeca/actions)
 
-🌱 **[What is copeca? →](https://jahala.github.io/copeca/)** &nbsp;·&nbsp; the visual overview
+🌱 **[What is copeca? →](https://plotplot.ai/copeca/)** &nbsp;·&nbsp; the visual overview
 
 A neutral, reproducible, verifiable benchmark for CLI-based coding agents.  
 Copeca measures **cost per correct answer** — the expected dollar cost before

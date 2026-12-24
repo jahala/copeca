@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://jahala.github.io/copeca/"
+Homepage = "https://plotplot.ai/copeca/"
 Repository = "https://github.com/jahala/copeca"
 Issues = "https://github.com/jahala/copeca/issues"
 Funding = "https://buymeacoffee.com/jahala"
