@@ -54,3 +54,15 @@ class TestAnalyzeCli:
         assert result.returncode == 0
         assert out.exists()
         assert "Cost Per Correct" in out.read_text()
+
+    def test_a_run_recorded_twice_is_refused_before_any_number(self, tmp_path):
+        """Three records for three planned runs, but one run is there twice."""
+        row = {"task": "a", "mode": "baseline", "model": "m", "correct": True}
+        row |= {"total_cost_usd": 0.05, "metadata": {"planned_runs": 3}}
+        jl = tmp_path / "results.jsonl"
+        jl.write_text("".join(json.dumps(row | {"repetition": r}) + "\n" for r in (0, 1, 1)))
+        for args in (("analyze", str(jl)), ("compare", str(jl), str(jl))):
+            result = copeca(*args)
+            assert result.returncode == 1
+            assert result.stdout == ""
+            assert "a  mode=baseline  model=m  rep01  (2 records)" in result.stderr

@@ -599,6 +599,8 @@ def run_matrix(
                     "correct": False,
                     "error": str(exc),
                 }
+            # Every record names the size of the plan, so a file that lost runs says so.
+            record.setdefault("metadata", {})["planned_runs"] = scenario.planned_runs
             # Persist as we go (sink injected by the caller — I/O at the edge), so a crash
             # mid-matrix keeps completed records instead of losing the whole batch.
             records.append(record)

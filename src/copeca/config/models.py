@@ -359,3 +359,17 @@ class Scenario(BaseModel):
     # substituted with the per-run worktree path. None ⇒ the CLI's own default.
     system_prompt: str | None = None
     adversarial_thresholds: AdversarialThresholds = Field(default_factory=AdversarialThresholds)
+
+    @field_validator("tasks", "modes", "models")
+    @classmethod
+    def _each_named_once(cls, names: list[str]) -> list[str]:
+        """A name listed twice would run, and be paid for, twice under one label."""
+        repeated = sorted({n for n in names if names.count(n) > 1})
+        if repeated:
+            raise ValueError(f"listed more than once: {', '.join(repeated)}")
+        return names
+
+    @property
+    def planned_runs(self) -> int:
+        """How many runs this scenario plans: tasks x modes x models x repetitions."""
+        return len(self.tasks) * len(self.modes) * len(self.models) * self.repetitions

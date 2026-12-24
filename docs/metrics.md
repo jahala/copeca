@@ -24,6 +24,18 @@ cost-per-correct of $0.20.
 
 ---
 
+## Each run is counted once
+
+A run is named by its task, mode, model and repetition. Before `copeca analyze` or
+`copeca compare` computes a number, it refuses a results file that holds the same run
+twice, because that run's cost and verdict would weigh double. Every record from a
+scenario also carries `metadata.planned_runs`, the number of runs the scenario planned.
+When fewer are recorded, the report opens by saying how many, and its numbers cover
+only those. `copeca verify --batch` makes both checks on a folder of artifacts, reading
+each run's name from inside the artifact.
+
+---
+
 ## Delta: the comparison that matters
 
 Copeca compares modes, not absolutes. The delta is:

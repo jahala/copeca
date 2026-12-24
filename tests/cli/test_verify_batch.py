@@ -158,3 +158,36 @@ class TestVerifyBatchCLI:
             f"Single-artifact verify must still work.\n"
             f"stdout={result.stdout}\nstderr={result.stderr}"
         )
+
+    def test_a_copy_under_another_name_does_not_stand_in_for_a_missing_run(
+        self, tmp_path: Path
+    ) -> None:
+        """rep00 copied to rep01's filename: the count is right and the set is wrong."""
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        output_dir = tmp_path / "results"
+        rep0 = _make_artifact(
+            output_dir, worktree, task="t1", mode="baseline", model="m1", repetition=0
+        )
+        rep0.with_name(rep0.name.replace("rep00", "rep01")).write_bytes(rep0.read_bytes())
+        scenario = tmp_path / "scenario.yaml"
+        _write_scenario(scenario, ["t1"], ["baseline"], ["m1"], 2)
+
+        result = copeca("verify", "--batch", str(output_dir), "--scenario", str(scenario))
+
+        assert result.returncode == 1
+        assert result.stderr.index("Duplicated (1):") < result.stderr.index("Missing (1):")
+        assert "rep01" in result.stderr.split("Missing (1):")[1]
+
+    def test_a_model_id_with_a_slash_is_found(self, tmp_path: Path) -> None:
+        """The filename replaces the slash; the record inside keeps it."""
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        output_dir = tmp_path / "results"
+        _make_artifact(
+            output_dir, worktree, task="t1", mode="baseline", model="org/m1", repetition=0
+        )
+        scenario = tmp_path / "scenario.yaml"
+        _write_scenario(scenario, ["t1"], ["baseline"], ["org/m1"], 1)
+        result = copeca("verify", "--batch", str(output_dir), "--scenario", str(scenario))
+        assert result.returncode == 0, result.stderr
