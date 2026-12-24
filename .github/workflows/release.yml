@@ -49,9 +49,28 @@ jobs:
       - name: Build sdist and wheel
         run: python -m build
 
+      # From the built wheel, in a clean environment, outside the checkout: what a user gets.
+      - name: Install the wheel and use it
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install --quiet dist/*.whl
+          cd "$RUNNER_TEMP"
+          test "$(clean/bin/copeca --version)" = "copeca ${GITHUB_REF#refs/tags/v}"
+          clean/bin/copeca init bench
+          clean/bin/copeca validate bench/tasks
+
+      # Beside dist/, not in it: PyPI takes packages only.
+      - name: Write a checksum for each file
+        run: |
+          mkdir checksums
+          cd dist
+          for file in *; do sha256sum "$file" > "../checksums/$file.sha256"; done
+
       - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # ratchet:softprops/action-gh-release@v3
         with:
-          files: dist/*
+          files: |
+            dist/*
+            checksums/*
           generate_release_notes: true
 
       # Trusted publishing (OIDC): no PYPI_TOKEN needed; provenance is automatic.
