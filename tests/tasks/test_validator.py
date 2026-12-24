@@ -1,7 +1,7 @@
 """Test multi-strategy correctness validator — required_strings, all_of, forbidden, test_command."""
 
 from copeca.config.models import ComprehensionGroundTruth, EditGroundTruth
-from copeca.tasks.validator import check_correctness
+from copeca.tasks.validator import GRADER_VERSION, check_correctness
 
 
 class TestRequiredStrings:
@@ -184,3 +184,27 @@ class TestEmptyResponse:
         assert detail.required_strings_passed is False
         # forbidden_strings check passes (none found in empty string)
         assert detail.forbidden_strings_passed is True
+
+
+class TestGraderVersion:
+    """A verdict names the grader that gave it, so a changed grader needs a new number."""
+
+    TRUTH = ComprehensionGroundTruth(
+        required_strings=["Matcher"], all_of=["find_at", "is_match"], forbidden_strings=["cannot"]
+    )
+    VERDICTS = {
+        "Matcher find_at is_match": True,
+        "MATCHER, FIND_AT, IS_MATCH": True,
+        "Matcher find_at": False,
+        "find_at is_match": False,
+        "Matcher find_at is_match, but I cannot be sure": False,
+        "Matcher find at is match": False,
+        "Matcher\nfind_at\nis_match": True,
+        "`Matcher::find_at` and `is_matching`": True,
+        "": False,
+    }
+
+    def test_version_1_gives_these_verdicts(self):
+        """If this fails because grading changed on purpose, raise GRADER_VERSION here too."""
+        given = {text: check_correctness(self.TRUTH, text)[0] for text in self.VERDICTS}
+        assert (GRADER_VERSION, given) == (1, self.VERDICTS)

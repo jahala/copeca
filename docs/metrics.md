@@ -36,6 +36,37 @@ each run's name from inside the artifact.
 
 ---
 
+## How a run ended
+
+Every record has a `status`:
+
+| Status | Meaning | In the numbers |
+|---|---|---|
+| `ok` | The agent answered | Yes |
+| `empty` | The agent finished without an answer | Yes, as a wrong answer unless it was an edit task |
+| `truncated` | The run hit its own time, turn or cost limit | No |
+| `model_error` | The agent reported that it failed | No |
+| `infrastructure_failure` | The run never tested the agent: a crash, a login, the provider | No |
+
+The report shows beside each mode's score how many runs were left out, and why. Read that
+before the score: a mode that often runs out of time looks better than it is, because those
+runs are left out.
+
+---
+
+## Grading again
+
+A grader's mistake can be larger than the effect a report claims. After a task's ground
+truth or the grader is corrected, `copeca regrade results.jsonl -o regraded.jsonl` grades
+the stored answers again and calls no model. It prints each mode's score both ways, the
+change per task, and every answer that is newly wrong. The first file stays as it is, and
+each record in the new one keeps its first verdict as `as_graded`.
+
+An edit task keeps its verdict, because its test needs the changed code. So does a failed
+run, and an answer that an earlier copeca cut at 5,000 characters.
+
+---
+
 ## Delta: the comparison that matters
 
 Copeca compares modes, not absolutes. The delta is:

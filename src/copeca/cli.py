@@ -1,4 +1,4 @@
-"""copeca CLI — typer app with validate, list, run, analyze, verify, init."""
+"""copeca CLI — typer app with validate, list, run, analyze, regrade, verify, init."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from copeca.analysis.identity import (
     planned_runs,
     run_label,
 )
+from copeca.analysis.status import count_statuses
 from copeca.config.loader import (
     LoadError,
     SchemaValidationError,
@@ -774,6 +775,7 @@ def analyze(
         report_data = {
             "num_records": len(records),
             "planned_runs": planned_runs(records),
+            "statuses": count_statuses(records),
             "num_correct": sum(1 for r in records if r.get("correct")),
             "cost_per_correct": cost_per_correct(records),
             "total_cost_usd": sum(r.get("total_cost_usd", 0) for r in records),
@@ -787,6 +789,41 @@ def analyze(
         typer.echo(f"Report written to {output}")
     else:
         typer.echo(out)
+
+
+@app.command()
+def regrade(
+    results: Path = typer.Argument(..., help="Path to JSONL results file"),
+    output: Path = typer.Option(..., "-o", "--output", help="New results file to write"),
+    tasks_dir: Path = typer.Option(
+        None, "--tasks", help="Tasks to grade against (default: ./tasks, else the packaged ones)"
+    ),
+) -> None:
+    """Grade stored answers again after a task or the grader was corrected. Calls no model.
+
+    Writes a new results file and leaves the first one as it is. Each record that was
+    graded again keeps its first verdict as `as_graded`.
+    """
+    from copeca.analysis.regrade import describe_regrade
+    from copeca.analysis.regrade import regrade as regrade_records
+
+    records = _load_results(results)
+    if output.exists():
+        typer.echo(f"Error: file already exists: {output}", err=True)
+        raise typer.Exit(code=1)
+    if tasks_dir is None:
+        tasks_dir = Path("tasks") if Path("tasks").is_dir() else data_path("tasks")
+    try:
+        tasks = {t.name: t for t in load_tasks_from_dir(tasks_dir)}
+    except (FileNotFoundError, LoadError, SchemaValidationError) as e:
+        typer.echo(f"Error: cannot load tasks from {tasks_dir}: {e}", err=True)
+        raise typer.Exit(code=2) from e
+
+    result = regrade_records(records, tasks)
+    for record in result.records:
+        append_jsonl(record, output)
+    typer.echo(describe_regrade(records, result))
+    typer.echo(f"\nWritten to {output}")
 
 
 @app.command()

@@ -160,11 +160,8 @@ class TestAuthFailFast:
                 max_workers=1,
             )
 
-        # Fewer than all 3 tasks were run — the abort prevents the full scenario.
-        # With max_workers=1 and thread-pool pre-submission, at most 2 runs may
-        # complete before request_abort() stops further work (race between the
-        # pool thread picking up the next item and the main thread setting the flag).
-        assert runner.call_count < 3
+        # The worker that saw the error raises the flag itself, so its next item never starts.
+        assert runner.call_count == 1
 
     def test_non_auth_error_does_not_abort(self, tmp_path):
         """A generic (non-auth) error record does NOT trigger the fail-fast — scenario continues."""

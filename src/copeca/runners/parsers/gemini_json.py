@@ -142,6 +142,7 @@ def parse_gemini_json(raw: str) -> RunResult:
         duration_ms=0,
         tool_calls=tool_calls,
         error=error,
+        error_reported_by_agent=error is not None,
     )
 
 

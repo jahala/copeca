@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from copeca.analysis.status import INFRASTRUCTURE, TRUNCATED, classify
 from copeca.config.models import AdversarialThresholds, EditGroundTruth, Mode, Scenario, Task
 from copeca.orchestration.state import provision_arm
 from copeca.orchestration.validation import (
@@ -27,7 +28,7 @@ from copeca.orchestration.validation import (
 from copeca.runners.base import BaseRunner
 from copeca.runners.cost import compute_cost
 from copeca.tasks.mutations import apply_mutations
-from copeca.tasks.validator import check_correctness
+from copeca.tasks.validator import GRADER_VERSION, check_correctness
 
 logger = logging.getLogger(__name__)
 
@@ -376,6 +377,13 @@ def run_single(
             # Whole, as it was graded: a cut answer cannot be graded again from the record.
             "result_text": parsed.result_text or "",
             "tool_sequence": [tc.name for tc in parsed.tool_calls],
+            "status": classify(
+                error=parsed.error,
+                reported_by_agent=parsed.error_reported_by_agent,
+                cut_off=parsed.cut_off,
+                # An edit task's answer is the changed code, whatever the agent said.
+                answered=bool(parsed.result_text) or isinstance(task.ground_truth, EditGroundTruth),
+            ),
             "error": parsed.error,
             "exit_code": parsed.exit_code,
             "adversarial_flags": flags,
@@ -383,6 +391,7 @@ def run_single(
             "metadata": {
                 "copeca_version": importlib.metadata.version("copeca"),
                 "task_version": task.version,
+                "grader_version": GRADER_VERSION,
             },
         }
 
@@ -597,6 +606,9 @@ def run_matrix(
                     "repetition": item["rep"],
                     "timestamp": datetime.now(UTC).isoformat(),
                     "correct": False,
+                    "status": TRUNCATED
+                    if isinstance(exc, subprocess.TimeoutExpired)
+                    else INFRASTRUCTURE,
                     "error": str(exc),
                 }
             # Every record names the size of the plan, so a file that lost runs says so.
@@ -612,7 +624,7 @@ def run_matrix(
             # the first error record is kept (useful for diagnosis).
             _record_error = record.get("error") or ""
             if _record_error and _is_auth_error(_record_error):
-                request_abort()
+                request_abort()  # again, for an error that was raised and never became a record
                 raise RuntimeError(
                     f"CLI not authenticated — run `claude login` or set a scoped API key "
                     f"(architecture §13.2); aborting scenario so you don't spend on "
@@ -696,4 +708,8 @@ def _run_one_work_item(
         system_prompt=scenario.system_prompt,
     )
     record["repetition"] = item["rep"]
+    # Stop here, in the worker: it takes its next item the moment this returns, before
+    # the thread that reads the results could raise the flag, and that run is paid for.
+    if _is_auth_error(record.get("error") or ""):
+        request_abort()
     return record

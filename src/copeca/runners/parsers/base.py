@@ -53,6 +53,8 @@ class RunResult:
     tool_calls: list[ToolCall] = field(default_factory=list)
     error: str | None = None
     exit_code: int | None = None
+    error_reported_by_agent: bool = False  # the agent's own output carried the error
+    cut_off: bool = False  # the agent stopped at its own turn or cost limit
 
     @property
     def num_turns(self) -> int:

@@ -14,6 +14,7 @@ from copeca.analysis.stats import (
     cost_per_correct,
     group_by,
 )
+from copeca.analysis.status import EMPTY, count_statuses, describe_counts, status_of
 
 _ADVERSARIAL_FLAG_NAMES = [
     "token_snowball",
@@ -368,7 +369,8 @@ def generate_report(records: list[dict[str, Any]]) -> str:
         for r in failed_records:
             raw = r.get("error") or "unknown error"
             err = str(raw).splitlines()[0][:120]
-            lines.append(f"- **{r.get('mode', '?')}** / {r.get('task', '?')}: {err}")
+            status = status_of(r).replace("_", " ")
+            lines.append(f"- **{r.get('mode', '?')}** / {r.get('task', '?')} ({status}): {err}")
         lines.append("")
 
     # Trace Gate section — rendered early so readers see the exclusion notice
@@ -382,8 +384,9 @@ def generate_report(records: list[dict[str, Any]]) -> str:
     # ── 1. Delta-headline: cost-per-correct for each mode + delta + CI ─────
     lines.append("### Cost Per Correct Answer")
     lines.append("")
-    lines.append("| Mode | Cost per Correct | Accuracy |")
-    lines.append("|------|----------------:|---------:|")
+    lines.append("| Mode | Cost per Correct | Accuracy | Failed runs left out |")
+    lines.append("|------|----------------:|---------:|---------------------:|")
+    failed_by_mode = group_by(failed_records, key="mode")
 
     cpc_by_mode: dict[str, float | None] = {}
     correct_by_mode: dict[str, tuple[int, int]] = {}
@@ -396,9 +399,15 @@ def generate_report(records: list[dict[str, Any]]) -> str:
         correct_by_mode[mode] = (correct_count, total_count)
         accuracy = f"{correct_count}/{total_count}"
         cpc_cell = f"${cpc:.4f}" if cpc is not None else "n/a (0 correct)"
-        lines.append(f"| {mode} | {cpc_cell} | {accuracy} |")
+        left_out = describe_counts(count_statuses(failed_by_mode.get(mode, [])))
+        lines.append(f"| {mode} | {cpc_cell} | {accuracy} | {left_out} |")
 
     lines.append("")
+
+    silent = sum(1 for r in records if status_of(r) == EMPTY)
+    if silent:
+        lines.append(f"{silent} run(s) gave no answer at all and count as wrong.")
+        lines.append("")
 
     # Delta only when multiple modes exist
     per_task_deltas: list[float] = []
