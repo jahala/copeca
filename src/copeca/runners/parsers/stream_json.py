@@ -47,6 +47,7 @@ def parse_stream_json(raw: str) -> RunResult:
     vendor_cost = 0.0
     duration = 0
     error: str | None = None
+    cut_off = False
 
     for line in raw.strip().split("\n"):
         line = line.strip()
@@ -109,7 +110,10 @@ def parse_stream_json(raw: str) -> RunResult:
             vendor_cost = event.get("total_cost_usd", 0.0)
             duration = event.get("duration_ms", 0)
             if event.get("is_error"):
-                error = str(event.get("result", "claude run reported is_error=true"))
+                subtype = str(event.get("subtype", ""))
+                # A run stopped at a limit carries its reason only in the subtype.
+                cut_off = subtype.startswith("error_max_")
+                error = str(event.get("result") or subtype or "claude run reported is_error=true")
                 # Do not treat the error text as a valid answer
                 result_text = ""
 
@@ -120,6 +124,8 @@ def parse_stream_json(raw: str) -> RunResult:
         duration_ms=duration,
         tool_calls=tool_calls,
         error=error,
+        error_reported_by_agent=error is not None,
+        cut_off=cut_off,
     )
 
 

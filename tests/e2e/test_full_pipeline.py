@@ -288,6 +288,9 @@ def test_full_pipeline(
             f"Cost mismatch: expected {EXPECTED_COST_PER_RUN}, got {rec['total_cost_usd']}"
         )
 
+        assert rec["status"] == "ok"
+        assert rec["metadata"]["grader_version"] >= 1
+
         # Repetition field is set by run_matrix.
         assert "repetition" in rec, "record must carry repetition"
         assert rec["repetition"] in (0, 1), f"repetition out of range: {rec['repetition']}"

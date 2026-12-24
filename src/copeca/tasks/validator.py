@@ -10,6 +10,11 @@ from dataclasses import dataclass
 
 from copeca.config.models import ComprehensionGroundTruth, EditGroundTruth
 
+# Raise this whenever check_correctness can give a different verdict on the same answer.
+# Every record keeps the version that graded it, and tests/tasks/test_validator.py holds
+# the verdicts of the current one.
+GRADER_VERSION = 1
+
 
 @dataclass
 class CorrectnessDetail:

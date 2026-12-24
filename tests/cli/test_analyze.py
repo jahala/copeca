@@ -66,3 +66,27 @@ class TestAnalyzeCli:
             assert result.returncode == 1
             assert result.stdout == ""
             assert "a  mode=baseline  model=m  rep01  (2 records)" in result.stderr
+
+    def test_regrade_writes_a_new_file_that_can_be_analysed(self, tmp_path):
+        """The task was corrected after the run: the stored answer is right after all."""
+        tasks = tmp_path / "tasks"
+        tasks.mkdir()
+        (tasks / "a.yaml").write_text(
+            "name: a\nsource: test\nrepo: r\ntype: comprehension\ncategory: locate\n"
+            "language: rust\ndifficulty: easy\nversion: 2\nprompt: p\n"
+            "ground_truth:\n  required_strings: [Matcher]\n"
+        )
+        row = {"task": "a", "mode": "baseline", "model": "m", "repetition": 0}
+        row |= {"correct": False, "total_cost_usd": 0.05, "result_text": "Matcher"}
+        jl, out = tmp_path / "results.jsonl", tmp_path / "regraded.jsonl"
+        jl.write_text(json.dumps(row) + "\n")
+        first = jl.read_bytes()
+
+        args = ("regrade", str(jl), "--tasks", str(tasks), "-o", str(out))
+        result = copeca(*args)
+
+        assert result.returncode == 0, result.stderr
+        assert "regraded 1/1 correct" in result.stdout
+        assert jl.read_bytes() == first
+        assert "1/1" in copeca("analyze", str(out)).stdout
+        assert copeca(*args).returncode == 1  # never writes over a results file
