@@ -7,6 +7,7 @@ from typing import Any
 
 import typer
 
+from copeca import __version__
 from copeca.analysis.identity import (
     describe_label,
     duplicate_labels,
@@ -245,6 +246,21 @@ app = typer.Typer(
     ),
     no_args_is_help=True,
 )
+
+
+def _print_version(asked: bool) -> None:
+    if asked:
+        typer.echo(f"copeca {__version__}")
+        raise typer.Exit
+
+
+@app.callback()
+def _options(
+    version: bool = typer.Option(  # noqa: ARG001  (the callback answers it)
+        False, "--version", callback=_print_version, is_eager=True, help="Print the version"
+    ),
+) -> None:
+    pass
 
 
 @app.command()
