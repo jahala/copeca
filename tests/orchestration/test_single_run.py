@@ -21,6 +21,7 @@ from copeca.repos.manager import GitWorktreeManager
 from copeca.results.writer import append_jsonl
 from copeca.runners.parsers.base import RunResult, Turn
 from copeca.runners.subprocess import SubprocessRunner
+from copeca.tasks.validator import check_correctness
 
 
 class EchoParser:
@@ -86,6 +87,43 @@ class TestRunSingle:
         assert result["task"] == "test_task"
         assert result["total_cost_usd"] == 0.05
         assert result["control"] is False
+
+    def test_a_verdict_can_be_reproduced_from_its_record(self, tmp_path, test_repo):
+        """The record holds the text that was graded, however long the answer was."""
+        truth = ComprehensionGroundTruth(required_strings=["Matcher"])
+        task = Task(
+            name="long_answer",
+            source="test",
+            repo="test-repo",
+            type=TaskType.comprehension,
+            category=Category.locate,
+            language=Language.python,
+            difficulty=Difficulty.easy,
+            version=1,
+            prompt="x" * 20_000 + " Matcher",
+            ground_truth=truth,
+        )
+        runner = SubprocessRunner(
+            name="echo-test",
+            cli="echo",
+            default_args=[],
+            arg_map={"prompt_separator": ""},
+            parser=EchoParser(),
+        )
+
+        record = run_single(
+            task=task,
+            mode_name="baseline",
+            model="test-model",
+            runner=runner,
+            repo_mgr=GitWorktreeManager(repos_dir=tmp_path / "repos"),
+            repo_uri=str(test_repo),
+            repo_commit=None,
+        )
+
+        assert record["correct"] is True
+        regraded, _ = check_correctness(truth, record["result_text"])
+        assert regraded is True
 
     def test_edit_task_with_mutations(self, tmp_path, test_repo):
         task = Task(

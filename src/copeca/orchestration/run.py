@@ -373,7 +373,8 @@ def run_single(
             "input_tokens": parsed.total_input_tokens,
             "cache_creation_tokens": parsed.total_cache_creation_tokens,
             "cache_read_tokens": parsed.total_cache_read_tokens,
-            "result_text": parsed.result_text[:5000] if parsed.result_text else "",
+            # Whole, as it was graded: a cut answer cannot be graded again from the record.
+            "result_text": parsed.result_text or "",
             "tool_sequence": [tc.name for tc in parsed.tool_calls],
             "error": parsed.error,
             "exit_code": parsed.exit_code,
