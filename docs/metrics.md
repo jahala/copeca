@@ -139,20 +139,17 @@ saw and the worst it could be. It never says that two modes match.
 
 ## Why cost-per-correct is not accuracy
 
-Accuracy alone is a trap: a tool that slashes tokens by 90% but gets the
-answer wrong 20% more often can still have a worse cost-per-correct than the
-baseline. The metric punishes both waste and wrongness:
+A saving and a loss of accuracy pull on the same number, so read both columns of the report:
 
-| Scenario | Total cost | Correct | Cost-per-correct |
+| Scenario | Total cost | Correct | Cost per correct |
 |---|---|---|---|
 | Baseline | $1.00 | 8/10 | $0.125 |
-| Tool (saves 90% tokens) | $0.10 | 6/10 | $0.017 |
-| Tool (saves 90% tokens, 50% wrong) | $0.10 | 4/10 | $0.025 |
+| Tool: half the cost, half the right answers | $0.50 | 4/10 | $0.125 |
+| Tool: a tenth of the cost, half the right answers | $0.10 | 4/10 | $0.025 |
 
-The third row's cost-per-correct looks great at $0.025 — but the tool is
-wrong 60% of the time. This is copeca's central insight: savings that hurt
-accuracy can still improve cost-per-correct. Whether that tradeoff is
-acceptable depends on the use case; copeca surfaces it, it does not judge it.
+The second tool saves nothing per correct answer. The third is far cheaper per correct answer,
+and still wrong 60% of the time. Whether that trade is acceptable depends on what a wrong
+answer costs you, and copeca cannot know that. It shows both and judges neither.
 
 ---
 

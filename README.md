@@ -16,8 +16,8 @@ cost_per_correct = total_spend / correct_count
 ```
 
 **Why this metric.** "-90% tokens removed!" is a marketing number if it ignores
-whether the answer was *right*. A tool that saves 90% of tokens but makes
-20% more mistakes has worse cost-per-correct. Copeca adjusts every savings
+whether the answer was *right*. A tool that halves the cost but also halves the
+right answers saves nothing per correct answer. Copeca adjusts every savings
 claim for accuracy, so the number you get is the number that actually matters.
 
 **Why a separate benchmark.** Every tool in the ~45-tool agent-efficiency space
