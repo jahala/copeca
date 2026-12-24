@@ -1,8 +1,11 @@
 """Test SubprocessRunner — subprocess invocation with process-group isolation."""
 
+import json
 import os
+import sys
 
 from copeca.runners.parsers.base import RunResult
+from copeca.runners.parsers.stream_json import StreamJsonParser
 from copeca.runners.subprocess import SubprocessRunner
 
 
@@ -172,3 +175,26 @@ class TestChildStdinClosed:
         runner.run(["echo", "hi"])
 
         assert captured["stdin"] is sp.DEVNULL
+
+
+def test_a_run_stopped_at_its_time_limit_keeps_the_tokens_it_used(tmp_path):
+    """Its last line is cut in half, and half an answer is no answer."""
+    message = {"id": "m1", "content": [{"type": "text", "text": "partly"}]}
+    message["usage"] = {"input_tokens": 700, "output_tokens": 30}
+    line = json.dumps({"type": "assistant", "message": message})
+    agent = tmp_path / "agent.py"
+    agent.write_text(
+        "import sys, time\n"
+        f'sys.stdout.write({line + chr(10)!r} + \'{{"type": "assi\')\n'
+        "sys.stdout.flush()\n"
+        "time.sleep(600)\n"
+    )
+    runner = SubprocessRunner(
+        name="slow", cli=sys.executable, parser=StreamJsonParser(), timeout=10
+    )
+    result = runner.run([sys.executable, str(agent)])
+
+    assert (result.total_input_tokens, result.total_output_tokens) == (700, 30)
+    assert result.result_text == ""
+    assert result.cut_off is True
+    assert result.error == "stopped at the time limit of 10 seconds"

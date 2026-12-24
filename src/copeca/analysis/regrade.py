@@ -15,6 +15,7 @@ from typing import Any
 
 from copeca.analysis.identity import RunLabel, describe_label, run_label
 from copeca.analysis.stats import cost_per_correct, group_by
+from copeca.analysis.status import left_out
 from copeca.config.models import EditGroundTruth, Task
 from copeca.tasks.validator import GRADER_VERSION, check_correctness
 
@@ -91,7 +92,7 @@ def regrade(records: list[dict[str, Any]], tasks: dict[str, Task]) -> Regrade:
 
 
 def _score(records: list[dict[str, Any]]) -> str:
-    valid = [r for r in records if not r.get("error")]
+    valid = [r for r in records if not left_out(r)]
     cpc = cost_per_correct(valid)
     cost = f"${cpc:.4f}" if cpc is not None else "n/a (0 correct)"
     return f"{sum(1 for r in valid if r.get('correct'))}/{len(valid)} correct, {cost} per correct"

@@ -132,11 +132,24 @@ def test_timeout_group_kills_children_no_orphan(tmp_path):
         timeout=1,
     )
 
-    with pytest.raises(subprocess.TimeoutExpired):
-        runner.run(["sh", "-c", script])
+    assert runner.run(["sh", "-c", script]).cut_off is True
 
     child_pid = int(pidfile.read_text().strip())
     deadline = time.time() + 5
     while _alive(child_pid) and time.time() < deadline:
         time.sleep(0.05)
     assert not _alive(child_pid), f"orphan: child {child_pid} survived the timeout group-kill"
+
+
+def test_a_child_left_behind_by_a_finished_agent_is_killed_at_the_limit(tmp_path):
+    """The agent exits at once; its child holds the output open until the time limit."""
+    pidfile = tmp_path / "child.pid"
+    runner = SubprocessRunner(name="sh-test", cli="sh", parser=_NullParser(), timeout=2)
+
+    assert runner.run(["sh", "-c", f"sleep 60 & echo $! > {pidfile}"]).cut_off is True
+
+    child_pid = int(pidfile.read_text().strip())
+    deadline = time.time() + 5
+    while _alive(child_pid) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not _alive(child_pid)
