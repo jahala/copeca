@@ -90,6 +90,14 @@ class TestLoadScenario:
         assert scenario.modes == ["baseline"]
         assert scenario.repetitions == 1
 
+    @pytest.mark.parametrize("field", ["tasks", "modes", "models"])
+    def test_a_name_listed_twice_is_refused_before_anything_runs(self, field):
+        """It would run, and be paid for, twice under one label."""
+        lists = {"tasks": ["a"], "modes": ["baseline"], "models": ["m"]}
+        lists[field] = lists[field] * 2
+        with pytest.raises(ValueError, match="listed more than once"):
+            Scenario(name="s", **lists)
+
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_scenario(SCENARIO_DIR / "nonexistent.yaml")

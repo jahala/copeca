@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from copeca.analysis.identity import RunLabel, duplicate_labels, run_label
 from copeca.results.artifact import MANIFEST_SIG_NAME
 
 if TYPE_CHECKING:
@@ -312,15 +313,35 @@ def verify_signed_artifact(
     )
 
 
+def _recorded_label(path: Path) -> RunLabel | None:
+    """The label in an artifact's own result.json, whatever the file is called.
+
+    None when the artifact holds no readable result, so it is evidence of no run.
+    """
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            return run_label(json.loads(zf.read("result.json")))
+    except (KeyError, ValueError, AttributeError):
+        return None
+
+
+def _as_identity(label: RunLabel) -> dict[str, Any]:
+    task, mode, model, rep = label
+    return {"task": task, "mode": mode, "model": model, "repetition": rep}
+
+
 def verify_batch(
     results_dir: Path,
     scenario: Any | None = None,
 ) -> dict[str, object]:
     """Verify all .copeca zips in a directory.
 
-    When a scenario is provided, compares by IDENTITY: parses each artifact
-    filename into (task, mode, model, rep) and returns the specific missing
-    and unexpected run identities.
+    An intact artifact is identified by the (task, mode, model, rep) in its own
+    result.json, so a copy under another filename is a duplicate and never stands
+    in for a missing run. A tampered one is identified by its filename.
+
+    When a scenario is provided, returns the specific missing and unexpected run
+    identities.
 
     Args:
         results_dir: Directory containing .copeca zip files.
@@ -331,6 +352,7 @@ def verify_batch(
         {
             "authentic": N,
             "tampered": [filename, ...],
+            "duplicate_ids": [...],     # identities held by more than one artifact
             "missing": N,               # len(missing_ids) for backward compat
             "missing_ids": [...],       # specific absent identities (with scenario)
             "unexpected_ids": [...],    # identities present but not in expected set
@@ -338,7 +360,7 @@ def verify_batch(
     """
     authentic = 0
     tampered: list[str] = []
-    found_ids: list[dict[str, Any]] = []
+    found: list[RunLabel] = []
 
     if not results_dir.is_dir():
         if scenario is not None:
@@ -346,6 +368,7 @@ def verify_batch(
             return {
                 "authentic": 0,
                 "tampered": [],
+                "duplicate_ids": [],
                 "missing": len(expected_ids),
                 "missing_ids": expected_ids,
                 "unexpected_ids": [],
@@ -353,6 +376,7 @@ def verify_batch(
         return {
             "authentic": 0,
             "tampered": [],
+            "duplicate_ids": [],
             "missing": 0,
             "missing_ids": [],
             "unexpected_ids": [],
@@ -368,44 +392,39 @@ def verify_batch(
         except FileNotFoundError:
             continue
 
-        if valid:
+        label = _recorded_label(entry) if valid else None
+        if label is not None:
             authentic += 1
+            found.append(label)
         else:
             tampered.append(entry.name)
+            identity = _parse_artifact_identity(entry.name)
+            if identity is not None:
+                found.append(run_label(identity))
 
-        identity = _parse_artifact_identity(entry.name)
-        if identity is not None:
-            found_ids.append(identity)
+    duplicate_ids = [_as_identity(label) for label, _ in duplicate_labels(found)]
 
     if scenario is None:
         return {
             "authentic": authentic,
             "tampered": tampered,
+            "duplicate_ids": duplicate_ids,
             "missing": 0,
             "missing_ids": [],
             "unexpected_ids": [],
         }
 
     expected_ids = _expected_identities(scenario)
-    # Use frozensets of items for O(1) membership test
-    expected_set = {(d["task"], d["mode"], d["model"], d["repetition"]) for d in expected_ids}
-    found_set = {(d["task"], d["mode"], d["model"], d["repetition"]) for d in found_ids}
+    expected_set = {run_label(d) for d in expected_ids}
+    found_set = set(found)
 
-    missing_keys = expected_set - found_set
-    unexpected_keys = found_set - expected_set
-
-    missing_ids = [
-        {"task": t, "mode": mo, "model": ml, "repetition": r}
-        for t, mo, ml, r in sorted(missing_keys)
-    ]
-    unexpected_ids = [
-        {"task": t, "mode": mo, "model": ml, "repetition": r}
-        for t, mo, ml, r in sorted(unexpected_keys)
-    ]
+    missing_ids = [_as_identity(label) for label in sorted(expected_set - found_set)]
+    unexpected_ids = [_as_identity(label) for label in sorted(found_set - expected_set)]
 
     return {
         "authentic": authentic,
         "tampered": tampered,
+        "duplicate_ids": duplicate_ids,
         "missing": len(missing_ids),
         "missing_ids": missing_ids,
         "unexpected_ids": unexpected_ids,

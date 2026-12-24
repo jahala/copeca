@@ -7,6 +7,13 @@ from typing import Any
 
 import typer
 
+from copeca.analysis.identity import (
+    describe_label,
+    duplicate_labels,
+    next_repetition,
+    planned_runs,
+    run_label,
+)
 from copeca.config.loader import (
     LoadError,
     SchemaValidationError,
@@ -69,6 +76,38 @@ def _find_tool_coupled_tasks(tasks: list[Any]) -> list[tuple[str, str]]:
         for reason in check_tool_agnostic(task.name, task.prompt, description):
             findings.append((task.name, reason))
     return findings
+
+
+# ── Result-file loading (thin I/O) ─────────────────────────────────────────
+
+
+def _read_records(path: Path) -> list[dict[str, Any]]:
+    """Every record in a JSONL results file, in order. A file that is not there holds none."""
+    import json
+
+    if not path.exists():
+        return []
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _load_results(path: Path) -> list[dict[str, Any]]:
+    """Load a results file to compute numbers from, or exit.
+
+    A run recorded twice is refused here, before anything is counted: its cost and
+    its verdict would weigh double, and every number after that would be wrong.
+    """
+    if not path.exists():
+        typer.echo(f"Error: file not found: {path}", err=True)
+        raise typer.Exit(code=2)
+    records = _read_records(path)
+    repeated = duplicate_labels(run_label(r) for r in records)
+    if repeated:
+        typer.echo(f"Error: {path} records {len(repeated)} run(s) more than once:", err=True)
+        for label, n in repeated:
+            typer.echo(f"  {describe_label(label)}  ({n} records)", err=True)
+        raise typer.Exit(code=1)
+    return records
 
 
 # ── Cost-safeguard helpers (pure logic + thin I/O) ─────────────────────────
@@ -416,13 +455,10 @@ def run(
         results_dir = Path(scenario.output_dir) if scenario.output_dir else Path("results")
         results_path = results_dir / f"{scenario.name}.jsonl"
 
-        total_runs = (
-            len(scenario.tasks) * len(scenario.modes) * scenario.repetitions * len(scenario.models)
-        )
         typer.echo(
             f"Running scenario '{scenario.name}': "
             f"{len(scenario.tasks)} task(s) x {len(scenario.modes)} mode(s) x "
-            f"{scenario.repetitions} rep(s) = {total_runs} total runs"
+            f"{scenario.repetitions} rep(s) = {scenario.planned_runs} total runs"
         )
 
         # Fresh results file per run — truncate so re-running the same scenario name does
@@ -531,7 +567,11 @@ def run(
             keep_worktree=keep_worktrees,
         )
 
-        # I/O at the boundary (architecture.md §2):
+        # I/O at the boundary (architecture.md §2). bench.jsonl grows by one record per
+        # call, so running a task again is its next repetition, under its own label.
+        record["repetition"] = next_repetition(
+            _read_records(results_path), record["task"], record["mode"], record["model"]
+        )
         append_jsonl(record, results_path)
         emit_vendor_divergence_warning(extract_vendor_divergence_warning(record))
         if artifacts:
@@ -640,27 +680,26 @@ def verify(
         if result["tampered"]:
             typer.echo(f"Tampered:   {', '.join(result['tampered'])}", err=True)  # type: ignore[arg-type]
 
+        duplicate_ids: list[dict[str, Any]] = result["duplicate_ids"]  # type: ignore[assignment]
+        if duplicate_ids:
+            typer.echo(f"Duplicated ({len(duplicate_ids)}):", err=True)
+            for ident in duplicate_ids:
+                typer.echo(f"  {describe_label(run_label(ident))}", err=True)
+
         missing_ids: list[dict[str, Any]] = result["missing_ids"]  # type: ignore[assignment]
         unexpected_ids: list[dict[str, Any]] = result["unexpected_ids"]  # type: ignore[assignment]
 
         if missing_ids:
             typer.echo(f"Missing ({len(missing_ids)}):", err=True)
             for ident in missing_ids:
-                typer.echo(
-                    f"  {ident['task']}  mode={ident['mode']}  model={ident['model']}"
-                    f"  rep{ident['repetition']:02d}",
-                    err=True,
-                )
+                typer.echo(f"  {describe_label(run_label(ident))}", err=True)
 
         if unexpected_ids:
             typer.echo(f"Unexpected ({len(unexpected_ids)}):")
             for ident in unexpected_ids:
-                typer.echo(
-                    f"  {ident['task']}  mode={ident['mode']}  model={ident['model']}"
-                    f"  rep{ident['repetition']:02d}"
-                )
+                typer.echo(f"  {describe_label(run_label(ident))}")
 
-        if result["missing"] or result["tampered"]:
+        if result["duplicate_ids"] or result["missing"] or result["tampered"]:
             raise typer.Exit(code=1)
         return
 
@@ -726,17 +765,7 @@ def analyze(
     from copeca.analysis.report import generate_report
     from copeca.analysis.stats import cost_per_correct
 
-    if not results.exists():
-        typer.echo(f"Error: file not found: {results}", err=True)
-        raise typer.Exit(code=2)
-
-    with open(results) as f:
-        records = []
-        for line in f:
-            line = line.strip()
-            if line:
-                records.append(json.loads(line))
-
+    records = _load_results(results)
     if not records:
         typer.echo("Error: no records found in results file", err=True)
         raise typer.Exit(code=1)
@@ -744,6 +773,7 @@ def analyze(
     if fmt == "json":
         report_data = {
             "num_records": len(records),
+            "planned_runs": planned_runs(records),
             "num_correct": sum(1 for r in records if r.get("correct")),
             "cost_per_correct": cost_per_correct(records),
             "total_cost_usd": sum(r.get("total_cost_usd", 0) for r in records),
@@ -802,23 +832,9 @@ def compare(
     after: Path = typer.Argument(..., help="Path to second JSONL results file"),
 ) -> None:
     """Compare two JSONL result files and show per-task deltas."""
-    import json
-
     from copeca.analysis.compare import compare_runs
 
-    if not before.exists():
-        typer.echo(f"Error: file not found: {before}", err=True)
-        raise typer.Exit(code=2)
-    if not after.exists():
-        typer.echo(f"Error: file not found: {after}", err=True)
-        raise typer.Exit(code=2)
-
-    with open(before) as f:
-        before_records = [json.loads(line) for line in f if line.strip()]
-    with open(after) as f:
-        after_records = [json.loads(line) for line in f if line.strip()]
-
-    typer.echo(compare_runs(before_records, after_records))
+    typer.echo(compare_runs(_load_results(before), _load_results(after)))
 
 
 @app.command(name="new-task")

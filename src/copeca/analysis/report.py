@@ -7,6 +7,7 @@ runners/repos/results/orchestration.
 from typing import Any
 
 from copeca.analysis.contamination import filter_clean_baseline
+from copeca.analysis.identity import planned_runs
 from copeca.analysis.stats import (
     ascii_sparkline,
     bootstrap_ci,
@@ -333,6 +334,8 @@ def generate_report(records: list[dict[str, Any]]) -> str:
     if not records:
         return "## Copeca Report\n\n*No results.*\n"
 
+    planned, recorded = planned_runs(records), len(records)
+
     # Separate crashed/failed runs (error set) from valid measurements: they are
     # surfaced in a Failed Runs section below but excluded from every metric so a
     # crash can't deflate accuracy or skew cost (shakedown SD-B).
@@ -350,6 +353,12 @@ def generate_report(records: list[dict[str, Any]]) -> str:
     lines: list[str] = []
     lines.append("## Copeca Report")
     lines.append("")
+    if planned is not None and recorded < planned:
+        lines.append(
+            f"**Incomplete:** {recorded} of {planned} planned runs are recorded. "
+            "The numbers below cover only those."
+        )
+        lines.append("")
     if failed_records:
         lines.append("### Failed Runs")
         lines.append("")

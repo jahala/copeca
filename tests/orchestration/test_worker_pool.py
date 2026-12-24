@@ -355,6 +355,8 @@ class TestMatrixErrorPaths:
         # Only known_task runs — exactly 1 record, no crash
         assert len(records) == 1
         assert records[0]["task"] == "known_task"
+        # The record still names the plan's size, so the report can say a run is missing.
+        assert records[0]["metadata"]["planned_runs"] == 2
 
     def test_matrix_model_not_in_pricing_table(self, tmp_path):
         """Model not in pricing dict: pricing fallback to parser cost."""
