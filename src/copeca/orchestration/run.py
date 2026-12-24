@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from copeca.analysis.status import INFRASTRUCTURE, TRUNCATED, classify
+from copeca.analysis.status import INFRASTRUCTURE, classify
 from copeca.config.models import AdversarialThresholds, EditGroundTruth, Mode, Scenario, Task
 from copeca.orchestration.state import provision_arm
 from copeca.orchestration.validation import (
@@ -606,9 +606,7 @@ def run_matrix(
                     "repetition": item["rep"],
                     "timestamp": datetime.now(UTC).isoformat(),
                     "correct": False,
-                    "status": TRUNCATED
-                    if isinstance(exc, subprocess.TimeoutExpired)
-                    else INFRASTRUCTURE,
+                    "status": INFRASTRUCTURE,
                     "error": str(exc),
                 }
             # Every record names the size of the plan, so a file that lost runs says so.

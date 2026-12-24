@@ -8,10 +8,14 @@ from typing import Any
 
 OK = "ok"  # the agent answered, and the answer was graded
 EMPTY = "empty"  # the agent finished and said nothing; graded as it stands
-TRUNCATED = "truncated"  # cut off by the run's own time, turn or cost limit
+TRUNCATED = "truncated"  # stopped at the run's own time, turn or cost limit; an attempt
 MODEL_ERROR = "model_error"  # the agent reported that it failed
 INFRASTRUCTURE = "infrastructure_failure"  # the run never tested the agent
 UNRECORDED = "unrecorded"  # failed before copeca recorded how
+
+# Ways to end that say nothing about whether the mode can do the task. A run stopped at a
+# limit is not among them: the limit is part of the task, and its cost was real.
+_LEFT_OUT = (MODEL_ERROR, INFRASTRUCTURE, UNRECORDED)
 
 # Signs that the provider or the login failed, in an error the agent passed on.
 _INFRASTRUCTURE_SIGNS = (
@@ -51,6 +55,11 @@ def status_of(record: dict[str, Any]) -> str:
     if isinstance(status, str):
         return status
     return UNRECORDED if record.get("error") else OK
+
+
+def left_out(record: dict[str, Any]) -> bool:
+    """True when a run is kept out of every score."""
+    return status_of(record) in _LEFT_OUT
 
 
 def count_statuses(records: list[dict[str, Any]]) -> dict[str, int]:

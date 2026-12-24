@@ -44,13 +44,18 @@ Every record has a `status`:
 |---|---|---|
 | `ok` | The agent answered | Yes |
 | `empty` | The agent finished without an answer | Yes, as a wrong answer unless it was an edit task |
-| `truncated` | The run hit its own time, turn or cost limit | No |
+| `truncated` | The run hit its own time, turn or cost limit | Yes, with the cost it had: a wrong answer, unless it was an edit task whose test passes |
 | `model_error` | The agent reported that it failed | No |
 | `infrastructure_failure` | The run never tested the agent: a crash, a login, the provider | No |
 
-The report shows beside each mode's score how many runs were left out, and why. Read that
-before the score: a mode that often runs out of time looks better than it is, because those
-runs are left out.
+The report shows beside each mode's score how many runs were left out, and why.
+
+A limit is part of the task. A mode that often runs out of time failed those tasks and
+their cost was real, so they stay in the score. When the time limit stops a run, copeca
+counts the tokens the agent had reported by then. An agent that reports its usage only at
+the end leaves the cost unknown, and the report says so.
+
+Records from before `status` was kept say only that a run failed. Those stay left out.
 
 ---
 

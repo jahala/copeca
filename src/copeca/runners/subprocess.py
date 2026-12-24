@@ -116,14 +116,17 @@ def terminate_active_process_groups(sig: int = signal.SIGTERM) -> list[int]:
     """
     with _active_pgids_lock:
         pgids = list(_active_pgids)
-    signalled: list[int] = []
-    for pgid in pgids:
-        try:
-            os.killpg(pgid, sig)
-            signalled.append(pgid)
-        except ProcessLookupError:
-            pass  # group already gone
-    return signalled
+    return [pgid for pgid in pgids if _signal_group(pgid, sig)]
+
+
+def _signal_group(pgid: int, sig: int) -> bool:
+    """Signal one process group. False when nothing in it is left to signal."""
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        # Gone, or only its finished leader is left; macOS answers the second with EPERM.
+        return False
+    return True
 
 
 @dataclass
@@ -179,14 +182,11 @@ class SubprocessRunner(BaseRunner):
         )
 
         # Register the group so the CLI interrupt handler can kill it if the run
-        # is aborted mid-flight (RUN-E). Captured once: a fast-exiting child may
-        # already be gone, in which case there is nothing to track or kill.
-        try:
-            pgid: int | None = os.getpgid(process.pid)
-        except ProcessLookupError:
-            pgid = None
-        if pgid is not None:
-            _register_pgid(pgid)
+        # is aborted mid-flight (RUN-E). setsid makes the child lead its own group, so
+        # the group's id is the child's. Asking the system instead fails when the child
+        # has already exited, and its own children would then outlive the run.
+        pgid = process.pid
+        _register_pgid(pgid)
 
         try:
             try:
@@ -194,17 +194,12 @@ class SubprocessRunner(BaseRunner):
                 duration_ms = int((time.perf_counter() - start) * 1000)
             except subprocess.TimeoutExpired:
                 # Kill the entire process group (agent + any children / MCP servers).
-                if pgid is not None:
-                    os.killpg(pgid, signal.SIGKILL)
-                process.wait()
-                raise
+                _signal_group(pgid, signal.SIGKILL)
+                stdout, _ = process.communicate()
+                return self._cut_off(stdout, int((time.perf_counter() - start) * 1000))
 
             returncode = process.returncode
-
-            if self.parser:
-                result = self.parser.parse(stdout)
-            else:
-                result = RunResult(result_text=stdout)
+            result = self.parse(stdout)
             result.duration_ms = duration_ms
             result.exit_code = returncode
 
@@ -223,11 +218,29 @@ class SubprocessRunner(BaseRunner):
             return result
         finally:
             # Run finished (or timed out + killed): the group is no longer live.
-            if pgid is not None:
-                _unregister_pgid(pgid)
+            _unregister_pgid(pgid)
+
+    def _cut_off(self, stdout: str, duration_ms: int) -> RunResult:
+        """The result of a run stopped at its time limit: what it used, and no answer.
+
+        The tokens spent up to the limit are in the lines already written, so they are
+        kept. The last line may be cut in half and is dropped. Output that cannot be
+        read in part (one JSON document at the end) leaves the usage at zero.
+        """
+        whole_lines = stdout[: stdout.rfind("\n") + 1]
+        try:
+            result = self.parse(whole_lines)
+        except Exception:  # every parser has its own error for half an output
+            result = RunResult()
+        result.result_text = ""
+        result.duration_ms = duration_ms
+        result.error = f"stopped at the time limit of {self.timeout} seconds"
+        result.error_reported_by_agent = False
+        result.cut_off = True
+        return result
 
     def parse(self, stdout: str, supported_events: list[str] | None = None) -> RunResult:
-        """Not used directly — the parser is injected and called from run()."""
+        """Read the agent's output with the injected parser, or take it as the answer."""
         if self.parser:
             return self.parser.parse(stdout, supported_events)
         return RunResult(result_text=stdout)

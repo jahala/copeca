@@ -14,7 +14,14 @@ from copeca.analysis.stats import (
     cost_per_correct,
     group_by,
 )
-from copeca.analysis.status import EMPTY, count_statuses, describe_counts, status_of
+from copeca.analysis.status import (
+    EMPTY,
+    TRUNCATED,
+    count_statuses,
+    describe_counts,
+    left_out,
+    status_of,
+)
 
 _ADVERSARIAL_FLAG_NAMES = [
     "token_snowball",
@@ -337,11 +344,11 @@ def generate_report(records: list[dict[str, Any]]) -> str:
 
     planned, recorded = planned_runs(records), len(records)
 
-    # Separate crashed/failed runs (error set) from valid measurements: they are
-    # surfaced in a Failed Runs section below but excluded from every metric so a
-    # crash can't deflate accuracy or skew cost (shakedown SD-B).
-    failed_records = [r for r in records if r.get("error")]
-    records = [r for r in records if not r.get("error")]
+    # Separate the runs that never measured a mode from the ones that did: they are
+    # listed in a Failed Runs section below and kept out of every number, so a crash
+    # can't deflate accuracy or skew cost (shakedown SD-B).
+    failed_records = [r for r in records if left_out(r)]
+    records = [r for r in records if not left_out(r)]
     if not records:
         return "## Copeca Report\n\n*No valid results — all runs failed.*\n"
 
@@ -399,11 +406,25 @@ def generate_report(records: list[dict[str, Any]]) -> str:
         correct_by_mode[mode] = (correct_count, total_count)
         accuracy = f"{correct_count}/{total_count}"
         cpc_cell = f"${cpc:.4f}" if cpc is not None else "n/a (0 correct)"
-        left_out = describe_counts(count_statuses(failed_by_mode.get(mode, [])))
-        lines.append(f"| {mode} | {cpc_cell} | {accuracy} | {left_out} |")
+        failed = describe_counts(count_statuses(failed_by_mode.get(mode, [])))
+        lines.append(f"| {mode} | {cpc_cell} | {accuracy} | {failed} |")
 
     lines.append("")
 
+    stopped = [r for r in records if status_of(r) == TRUNCATED]
+    if stopped:
+        stopped_by_mode = group_by(stopped, key="mode")
+        per_mode = ", ".join(f"{m}: {len(rs)}" for m, rs in sorted(stopped_by_mode.items()))
+        lines.append(
+            f"{len(stopped)} run(s) were stopped at their time, turn or cost limit "
+            f"({per_mode}). They count as attempts, with the cost they had."
+        )
+        if any(not r.get("total_cost_usd") for r in stopped):
+            lines.append(
+                "Some of them have no known cost, so their mode's cost per correct is higher "
+                "than shown."
+            )
+        lines.append("")
     silent = sum(1 for r in records if status_of(r) == EMPTY)
     if silent:
         lines.append(f"{silent} run(s) gave no answer at all and count as wrong.")
