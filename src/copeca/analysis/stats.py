@@ -5,6 +5,7 @@ Architecture: domain. No I/O, no imports from runners/repos/results/orchestratio
 
 import math
 import random
+from collections.abc import Callable, Sequence
 from statistics import median as _median
 from typing import Any
 
@@ -147,45 +148,41 @@ def ascii_sparkline(values: list[float], width: int = 20) -> str:
     return "".join(chars)
 
 
+def _mean(values: Sequence[Any]) -> float:
+    return sum(values) / len(values)
+
+
 def bootstrap_ci(
-    values: list[float], n_resamples: int = 10000, alpha: float = 0.05
+    values: Sequence[Any],
+    n_resamples: int = 10000,
+    alpha: float = 0.05,
+    statistic: Callable[[list[Any]], float] = _mean,
 ) -> tuple[float, float, float, float]:
     """Bootstrapped confidence interval using the percentile method.
 
-    Resamples with replacement from the input values, computes the mean of
-    each resample, then takes the (alpha/2) and (1-alpha/2) percentiles
-    as the confidence bounds.
+    Resamples the input with replacement, computes the statistic of each resample, then
+    takes the (alpha/2) and (1-alpha/2) percentiles as the bounds. The draws are the same
+    every time, so one results file always prints one report.
 
     Args:
-        values: List of numeric values to bootstrap.
+        values: What to resample: numbers, or one item per task for a statistic of tasks.
         n_resamples: Number of bootstrap resamples (default 10000).
         alpha: Significance level (default 0.05 for 95% CI).
+        statistic: The number the interval is for (default: the mean). It may be infinite.
 
     Returns:
-        Tuple of (lower_bound, upper_bound, median, mean).
-        All values are 0.0 if the input list is empty.
+        Tuple of (lower_bound, upper_bound, median, mean) of the resampled statistic.
+        All values are 0.0 if the input is empty.
     """
     if not values:
         return (0.0, 0.0, 0.0, 0.0)
 
-    n = len(values)
-
-    if n == 1:
-        v = values[0]
+    if len(values) == 1:
+        v = statistic(list(values))
         return (v, v, v, v)
 
-    means: list[float] = []
-    for _ in range(n_resamples):
-        sample = random.choices(values, k=n)
-        means.append(sum(sample) / n)
-
-    means.sort()
-    lower_idx = int(n_resamples * (alpha / 2))
-    upper_idx = int(n_resamples * (1 - alpha / 2))
-    lower = means[lower_idx]
-    upper = means[min(upper_idx, n_resamples - 1)]
-
-    med = _median(means)
-    avg = sum(means) / n_resamples
-
-    return (lower, upper, med, avg)
+    rng = random.Random(0)
+    drawn = sorted(statistic(rng.choices(values, k=len(values))) for _ in range(n_resamples))
+    lower = drawn[int(n_resamples * (alpha / 2))]
+    upper = drawn[min(int(n_resamples * (1 - alpha / 2)), n_resamples - 1)]
+    return (lower, upper, _median(drawn), sum(drawn) / n_resamples)

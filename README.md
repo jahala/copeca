@@ -53,7 +53,10 @@ budget_usd: 1.00
 ```
 
 The report leads with the cost-per-correct delta between your tool and the
-baseline, with 95% bootstrapped confidence intervals, per-task and
+baseline and its 95% interval. It says that one mode costs less only when the
+[evidence is complete](docs/metrics.md#when-a-report-says-one-mode-costs-less):
+at least 6 tasks, two runs of each, the same attempts in both modes, and a gap wider
+than the baseline shows against itself. It also has per-task and
 **per-capability** breakdowns (locate / trace / fix / debug — *where* the tool
 helps, not just an overall number), a **control delta** on tool-neutral tasks (so a
 win can't be a regression or mere specialization in disguise), and adversarial flags

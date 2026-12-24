@@ -115,11 +115,9 @@ invariant) is documented in [task-taxonomy.md](task-taxonomy.md).
 
 Copeca's methodology has constraints worth understanding:
 
-1. **Bootstrap CI assumes i.i.d.** — The 95% bootstrap confidence interval
-treats each run as independent and identically distributed. If tasks are
-correlated (e.g., several target the same repo with the same tool), the
-independence assumption is imperfect. The bootstrap is still more honest
-than parametric CIs on ratio statistics.
+1. **Tasks are taken as independent.** — The interval and the paired test draw
+or swap whole tasks. Tasks that share a repo and a tool are correlated, so
+they carry less evidence than their number says.
 
 2. **Adversarial flags are heuristics.** — `token_snowball`, `talkative_failure`,
 and `tool_storm` use hardcoded thresholds (per-scenario configuration is planned). They catch obvious patterns

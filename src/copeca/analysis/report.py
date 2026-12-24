@@ -4,13 +4,20 @@ Architecture: domain. Pure text generation — no I/O, no imports from
 runners/repos/results/orchestration.
 """
 
+from math import isfinite
 from typing import Any
 
+from copeca.analysis.claim import (
+    Claim,
+    build_claim,
+    compare_modes,
+    describe_certifiable,
+    describe_claim,
+)
 from copeca.analysis.contamination import filter_clean_baseline
 from copeca.analysis.identity import planned_runs
 from copeca.analysis.stats import (
     ascii_sparkline,
-    bootstrap_ci,
     cost_per_correct,
     group_by,
 )
@@ -30,39 +37,6 @@ _ADVERSARIAL_FLAG_NAMES = [
     "timeout",
     "budget_exhausted",
 ]
-
-
-def _compute_per_task_deltas(records: list[dict[str, Any]], modes: list[str]) -> list[float]:
-    """Compute per-task cost-per-correct deltas between two modes.
-
-    For each task, compute cost_per_correct for mode[0] and mode[1],
-    then return the list of (mode[1] - mode[0]) deltas for tasks where
-    both modes have a valid cost.
-
-    Returns empty list if fewer than 2 modes or no shared tasks.
-    """
-    if len(modes) < 2:
-        return []
-
-    m0, m1 = modes[0], modes[1]
-    by_task = group_by(records, key="task")
-
-    deltas: list[float] = []
-    for task_records in by_task.values():
-        by_mode = group_by(task_records, key="mode")
-        mode0_recs = by_mode.get(m0, [])
-        mode1_recs = by_mode.get(m1, [])
-        if not mode0_recs or not mode1_recs:
-            continue
-        cpc0 = cost_per_correct(mode0_recs)
-        cpc1 = cost_per_correct(mode1_recs)
-        # Exclude tasks where either mode has no correct answers (undefined CPC)
-        if cpc0 is None or cpc1 is None:
-            continue
-        if cpc0 > 0:
-            deltas.append(((cpc1 - cpc0) / cpc0) * 100)
-
-    return deltas
 
 
 def _align_tables(lines: list[str]) -> list[str]:
@@ -260,9 +234,7 @@ def _control_section(
     m0, m1 = modes
     n_tasks = len({r.get("task") for r in control_records})
     by_mode_ctrl = group_by(control_records, key="mode")
-    cpc0 = cost_per_correct(by_mode_ctrl.get(m0, []))
-    cpc1 = cost_per_correct(by_mode_ctrl.get(m1, []))
-    deltas = _compute_per_task_deltas(control_records, modes)
+    claim = build_claim(m0, by_mode_ctrl.get(m0, []), m1, by_mode_ctrl.get(m1, []))
 
     lines: list[str] = []
     lines.append("### Control (Non-Regression)")
@@ -275,24 +247,23 @@ def _control_section(
     )
     lines.append("")
 
-    if cpc0 is None or cpc1 is None or not deltas:
+    if claim.delta_pct is None or claim.interval is None:
         lines.append("**Control delta:** n/a — too few correct control runs to measure.")
         lines.append("")
         return lines
 
-    delta_pct = ((cpc1 - cpc0) / cpc0) * 100 if cpc0 > 0 else 0.0
     # A regression claim needs BOTH statistical and practical significance: a
     # sub-threshold delta is noise, and a tiny control set (n<3 or zero variance)
     # gives a degenerate CI that would false-flag. Negligible band = ±2%.
     negligible_pct = 2.0
-    if len(deltas) < 3:
+    if claim.tasks < 3:
         lines.append(
-            f"**Control delta:** {delta_pct:+.1f}% (only {len(deltas)} control task(s) with a "
-            "measurable delta — too few for a confident regression check; add more controls)."
+            f"**Control delta:** {claim.delta_pct:+.1f}% (only {claim.tasks} control task(s) with "
+            "a measurable delta — too few for a confident regression check; add more controls)."
         )
     else:
-        ci_lo, ci_hi, _, _ = bootstrap_ci(deltas)
-        band = f"{delta_pct:+.1f}% [95% CI: {ci_lo:+.1f}%, {ci_hi:+.1f}%]"
+        ci_lo, ci_hi = claim.interval
+        band = f"{claim.delta_pct:+.1f}% {_interval_text(claim)}"
         if ci_lo > negligible_pct:
             lines.append(
                 f"**⚠ Regression:** the tool **degraded** neutral tasks — control delta {band}."
@@ -308,6 +279,33 @@ def _control_section(
             )
     lines.append("")
     return lines
+
+
+def _interval_text(claim: Claim) -> str:
+    """The delta's interval as text; a resample where a mode got nothing right has no limit."""
+    if claim.interval is None:
+        return ""
+    low, high = (f"{x:+.1f}%" if isfinite(x) else "no limit" for x in claim.interval)
+    return f"[95% CI: {low}, {high}]"
+
+
+def _delta_headline(claim: Claim, correct: dict[str, tuple[int, int]]) -> str:
+    """The delta over the tasks both modes ran, with its own interval."""
+    if not claim.tasks:
+        return "**Delta:** n/a — no task was run in both modes"
+    first, second = claim.first.name, claim.second.name
+    for name, cost in ((second, claim.second_cost), (first, claim.first_cost)):
+        if cost is None:
+            right, total = correct[name]
+            return f"**Delta:** n/a — {name} got {right}/{total} correct"
+        if not cost:
+            return f"**Delta:** n/a — {name} has no recorded cost"
+    delta = claim.delta_pct or 0.0  # known here: both modes have a cost per correct answer
+    direction = "lower" if delta < 0 else "higher"
+    return (
+        f"**Delta:** {second} is {abs(delta):.1f}% {direction} than {first} "
+        f"(${claim.second_cost:.4f} vs ${claim.first_cost:.4f}) {_interval_text(claim)}"
+    ).rstrip()
 
 
 def generate_report(records: list[dict[str, Any]]) -> str:
@@ -430,45 +428,19 @@ def generate_report(records: list[dict[str, Any]]) -> str:
         lines.append(f"{silent} run(s) gave no answer at all and count as wrong.")
         lines.append("")
 
-    # Delta only when multiple modes exist
-    per_task_deltas: list[float] = []
-    if len(modes) == 2:
-        m0, m1 = modes[0], modes[1]
-        cpc0 = cpc_by_mode[m0]
-        cpc1 = cpc_by_mode[m1]
+    if len(modes) > 2:
+        shared = set.intersection(*({r.get("task") for r in by_mode[m]} for m in modes))
+        lines.append(describe_certifiable(len(shared), len(modes)))
+        lines.append("")
 
-        # Compute bootstrap CI on per-task deltas (excludes tasks where either CPC is None)
-        per_task_deltas = _compute_per_task_deltas(records, modes)
-
-        if cpc1 is None:
-            # Experimental got 0 correct — delta is undefined, not a bargain
-            n_correct, n_total = correct_by_mode[m1]
-            lines.append(f"**Delta:** n/a — {m1} got {n_correct}/{n_total} correct")
-        elif cpc0 is None:
-            # Baseline got 0 correct — experimental is strictly better, but no ratio
-            n_correct, n_total = correct_by_mode[m0]
-            lines.append(f"**Delta:** n/a — {m0} (baseline) got {n_correct}/{n_total} correct")
-        else:
-            if cpc0 > 0:
-                delta_pct = ((cpc1 - cpc0) / cpc0) * 100
-            elif cpc1 > 0:
-                delta_pct = float("inf")
-            else:
-                delta_pct = 0.0
-            direction = "lower" if delta_pct < 0 else "higher"
-
-            if per_task_deltas:
-                ci_lo, ci_hi, _, _ = bootstrap_ci(per_task_deltas)
-                lines.append(
-                    f"**Delta:** {m1} is {delta_pct:+.1f}% {direction} than {m0} "
-                    f"(${cpc1:.4f} vs ${cpc0:.4f}) "
-                    f"[95% CI: {ci_lo:+.1f}%, {ci_hi:+.1f}%]"
-                )
-            else:
-                lines.append(
-                    f"**Delta:** {m1} is {delta_pct:+.1f}% {direction} than {m0} "
-                    f"(${cpc1:.4f} vs ${cpc0:.4f})"
-                )
+    # Delta only when there are two modes to compare
+    claim = compare_modes(records)
+    if claim is not None:
+        lines.append(_delta_headline(claim, correct_by_mode))
+        lines.append("")
+        lines.append("### The Claim")
+        lines.append("")
+        lines.extend(describe_claim(claim).splitlines())
         lines.append("")
 
     # ── 2. Per-task table ──────────────────────────────────────────────────
@@ -484,12 +456,8 @@ def generate_report(records: list[dict[str, Any]]) -> str:
         header += f" {mode} |"
         sep += "------:|"
     if len(modes) == 2:
-        if per_task_deltas:
-            header += " Delta% [95% CI] |"
-            sep += "------------------:|"
-        else:
-            header += " Delta% |"
-            sep += "-------:|"
+        header += " Delta% |"
+        sep += "-------:|"
     lines.append(header)
     lines.append(sep)
 
